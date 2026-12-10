@@ -19,6 +19,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import vn.edu.vnu.registration.api.LoginGate;
 import vn.edu.vnu.registration.domain.auth.AuthService;
 import vn.edu.vnu.registration.domain.auth.RegistrationPeriodService;
 import vn.edu.vnu.registration.domain.enrollment.EnrollmentService;
@@ -43,7 +44,7 @@ import vn.edu.vnu.registration.domain.auth.model.Token;
 import static vn.edu.vnu.registration.domain.exception.BusinessException.error;
 import vn.edu.vnu.registration.domain.port.TokenGateway;
 
-@SpringBootTest(properties = {"app.rate-limit.ip=10000", "app.rate-limit.account=10000", "app.rate-limit.login=10000", "debug=false", "logging.level.root=WARN", "logging.level.org.springframework=WARN", "logging.level.vn.edu.vnu.registration.api.ApiSecurityFilter=WARN"})
+@SpringBootTest(properties = {"app.rate-limit.ip=10000", "app.rate-limit.account=10000", "app.rate-limit.login=10000", "app.login-gate.max-concurrent=2", "app.login-gate.max-waiting=0", "debug=false", "logging.level.root=WARN", "logging.level.org.springframework=WARN", "logging.level.vn.edu.vnu.registration.api.ApiSecurityFilter=WARN"})
 @AutoConfigureMockMvc
 class BackendIntegrationTest {
     private static final Instant NOW = Instant.parse("2026-10-25T03:00:00Z");
@@ -60,6 +61,7 @@ class BackendIntegrationTest {
     @Autowired EnrollmentRepository enrollments;
     @Autowired IdempotencyRepository idempotency;
     @Autowired TransactionRunner tx;
+    @Autowired LoginGate loginGate;
 
     static EmbeddedPostgres postgres() {
         try {
@@ -202,6 +204,22 @@ class BackendIntegrationTest {
         code(perform(post("/api/v1/auth/login").contentType("application/json").content(json.writeValueAsString(request))), 403, "LOGIN_NOT_OPEN");
         // Token ADMIN cấp trước vẫn dùng được khi đợt đang mở.
         status(perform(admin(get("/api/v1/me"))), 200);
+    }
+
+    @Test
+    void loginBusyReturns503WithRetryAfterAndRecovers() throws Exception {
+        var request = json.writeValueAsString(Map.of("code", "SV1", "password", PASSWORD));
+        var held = new ArrayList<LoginGate.Permit>();
+        try {
+            for (int i = 0; i < loginGate.maxConcurrent(); i++) held.add(loginGate.enter());
+            var busy = perform(post("/api/v1/auth/login").contentType("application/json").content(request));
+            code(busy, 503, "LOGIN_BUSY");
+            assertThat(busy.getResponse().getHeader("Retry-After")).isEqualTo("1");
+            assertThat(body(busy).path("details").path("retryAfter").asInt()).isEqualTo(1);
+        } finally {
+            held.forEach(LoginGate.Permit::close);
+        }
+        status(perform(post("/api/v1/auth/login").contentType("application/json").content(request)), 200);
     }
 
     @Test

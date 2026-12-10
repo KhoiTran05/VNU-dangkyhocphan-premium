@@ -334,7 +334,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorBody'
         '503':
-          description: AUTH_NOT_CONFIGURED / SERVICE_UNAVAILABLE; có thể gửi lại
+          description: LOGIN_BUSY: đang có quá nhiều lượt đăng nhập, gửi lại sau số giây trong header Retry-After; AUTH_NOT_CONFIGURED / SERVICE_UNAVAILABLE
           content:
             application/json:
               schema:
