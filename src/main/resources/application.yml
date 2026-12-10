@@ -38,6 +38,15 @@ app:
     ip: ${RATE_LIMIT_IP:600}
     account: ${RATE_LIMIT_ACCOUNT:120}
     login: ${RATE_LIMIT_LOGIN:10}
+  # Vách ngăn cho POST /auth/login: giới hạn số lượt BCrypt chạy cùng lúc và số lượt chờ.
+  login-gate:
+    enabled: ${LOGIN_GATE_ENABLED:true}
+    # 0 = số CPU - 1 (tối thiểu 1)
+    max-concurrent: ${LOGIN_MAX_CONCURRENT:0}
+    max-waiting: ${LOGIN_MAX_WAITING:30}
+    max-wait-ms: ${LOGIN_MAX_WAIT_MS:2000}
+    retry-after-seconds: ${LOGIN_RETRY_AFTER:1}
+    retry-after-max-seconds: ${LOGIN_RETRY_AFTER_MAX:60}
 logging:
   level:
     org.springframework.web: INFO

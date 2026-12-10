@@ -29,7 +29,9 @@ public class ApiExceptionHandler {
     ResponseEntity<ErrorBody> business(BusinessException e) {
         var response = ResponseEntity.status(e.status()).header("Cache-Control", "no-store");
         if (e.status() == 401) response.header("WWW-Authenticate", "Bearer");
-        if (e.status() == 429 && e.body().details() instanceof Map<?, ?> details) response.header("Retry-After", String.valueOf(details.get("retryAfter")));
+        if ((e.status() == 429 || e.status() == 503) && e.body().details() instanceof Map<?, ?> details && details.get("retryAfter") != null) {
+            response.header("Retry-After", String.valueOf(details.get("retryAfter")));
+        }
         return response.body(e.body());
     }
 
