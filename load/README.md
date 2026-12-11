@@ -6,6 +6,8 @@ Thư mục chứa kịch bản k6, script kiểm thử đồng thời và script
 | --- | --- |
 | `k6/login.js` | Chỉ đo đăng nhập |
 | `k6/full_scenario.js` | Luồng đầy đủ: đăng nhập, xem đợt, xem lớp, đăng ký, hủy |
+| `k6/login_capacity.js` | Pha 2: sức chứa đăng nhập, tải đến cố định `RATE` lượt/giây, mỗi lượt gửi một lần |
+| `k6/login_storm.js` | Pha 2: `STUDENTS` sinh viên khác nhau đăng nhập, thử lại theo `Retry-After` tới khi có token |
 | `k6/accounts.json` | Danh sách tài khoản sinh viên dùng khi phát tải |
 | `scripts/concurrent_test.sh` | Nhiều request cùng đăng ký một lớp |
 | `scripts/run_invariants.sh` | Chạy `docker/verify/invariants.sql` |
