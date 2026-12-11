@@ -46,6 +46,7 @@ app:
     max-waiting: ${LOGIN_MAX_WAITING:30}
     max-wait-ms: ${LOGIN_MAX_WAIT_MS:2000}
     retry-after-seconds: ${LOGIN_RETRY_AFTER:1}
+    retry-after-max-seconds: ${LOGIN_RETRY_AFTER_MAX:60}
 logging:
   level:
     org.springframework.web: INFO

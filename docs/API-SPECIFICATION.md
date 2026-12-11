@@ -51,7 +51,7 @@ Phản hồi 200:
 { "accessToken": "<JWT>", "tokenType": "Bearer", "expiresIn": 3600 }
 ```
 
-Lỗi riêng: 401 `INVALID_CREDENTIALS`; 403 `LOGIN_NOT_OPEN` hoặc `ADMIN_LOGIN_LOCKED`; 429 khi quá 10 lần đăng nhập mỗi phút; 503 `LOGIN_BUSY` khi đang có quá nhiều lượt đăng nhập, kèm header `Retry-After` (giây) và `details.retryAfter`. Lượt bị 503 chưa kiểm mật khẩu và không tính vào giới hạn 10 lần mỗi phút; client chờ `Retry-After` (nên cộng thêm một khoảng ngẫu nhiên) rồi gửi lại.
+Lỗi riêng: 401 `INVALID_CREDENTIALS`; 403 `LOGIN_NOT_OPEN` hoặc `ADMIN_LOGIN_LOCKED`; 429 khi quá 10 lần đăng nhập mỗi phút; 503 `LOGIN_BUSY` khi đang có quá nhiều lượt đăng nhập, kèm header `Retry-After` (giây) và `details.retryAfter`. Lượt bị 503 chưa kiểm mật khẩu và không tính vào giới hạn 10 lần mỗi phút; client chờ ít nhất `Retry-After` giây (cộng thêm ngẫu nhiên dưới 1 giây) rồi gửi lại. `Retry-After` thay đổi theo tải: máy chủ hẹn mỗi lượt bị từ chối vào giây sớm nhất còn chỗ, nên khi đông có thể lên tới `LOGIN_RETRY_AFTER_MAX` giây.
 
 ### 3.2 `GET /me`
 
@@ -228,7 +228,7 @@ Mọi endpoint có thể trả các lỗi chung sau:
 
 Giới hạn tốc độ mặc định: 600 yêu cầu mỗi phút theo IP, 120 theo tài khoản, 10 lần đăng nhập mỗi phút. Chỉnh bằng biến môi trường.
 
-Vách ngăn đăng nhập: tối đa `LOGIN_MAX_CONCURRENT` lượt kiểm mật khẩu chạy cùng lúc (mặc định 0 = số CPU - 1) và `LOGIN_MAX_WAITING` lượt chờ (mặc định 30), chờ tối đa `LOGIN_MAX_WAIT_MS` (mặc định 2000). Vượt quá thì trả 503 `LOGIN_BUSY` với `Retry-After: LOGIN_RETRY_AFTER` (mặc định 1). Tắt bằng `LOGIN_GATE_ENABLED=false`.
+Vách ngăn đăng nhập: tối đa `LOGIN_MAX_CONCURRENT` lượt kiểm mật khẩu chạy cùng lúc (mặc định 0 = số CPU - 1) và `LOGIN_MAX_WAITING` lượt chờ (mặc định 30), chờ tối đa `LOGIN_MAX_WAIT_MS` (mặc định 2000). Vượt quá thì trả 503 `LOGIN_BUSY` với `Retry-After` trong khoảng `LOGIN_RETRY_AFTER` đến `LOGIN_RETRY_AFTER_MAX` (mặc định 1 đến 60 giây): mỗi giây chỉ hẹn khoảng 1,5 lần số lượt đăng nhập xử lý được trong một giây. Đặt hai giá trị bằng nhau để dùng Retry-After cố định. Tắt vách ngăn bằng `LOGIN_GATE_ENABLED=false`.
 
 ## 5. Gửi lặp an toàn (`Idempotency-Key`)
 

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -21,7 +22,7 @@ class LoginGateTest {
 
     @Test
     void rejectsImmediatelyWhenRunningAndWaitingSlotsAreFull() {
-        var gate = new LoginGate(true, 1, 0, 5_000, 1);
+        var gate = new LoginGate(true, 1, 0, 5_000, 1, 1);
         var first = gate.enter();
         long start = System.nanoTime();
         assertBusy(gate::enter);
@@ -34,7 +35,7 @@ class LoginGateTest {
 
     @Test
     void waiterGetsSlotWhenReleasedAndTimesOutOtherwise() throws Exception {
-        var gate = new LoginGate(true, 1, 1, 200, 1);
+        var gate = new LoginGate(true, 1, 1, 200, 1, 1);
         var holder = gate.enter();
         var pool = Executors.newSingleThreadExecutor();
         try {
@@ -56,7 +57,7 @@ class LoginGateTest {
 
     @Test
     void closeIsIdempotentAndDisabledGateNeverRejects() {
-        var gate = new LoginGate(true, 1, 0, 0, 1);
+        var gate = new LoginGate(true, 1, 0, 0, 1, 1);
         var permit = gate.enter();
         permit.close();
         permit.close();
@@ -64,7 +65,7 @@ class LoginGateTest {
         assertBusy(gate::enter);
         a.close();
 
-        var off = new LoginGate(false, 1, 0, 0, 1);
+        var off = new LoginGate(false, 1, 0, 0, 1, 1);
         var permits = new ArrayList<LoginGate.Permit>();
         for (int i = 0; i < 10; i++) permits.add(off.enter());
         permits.forEach(LoginGate.Permit::close);
@@ -72,7 +73,7 @@ class LoginGateTest {
 
     @Test
     void neverRunsMoreThanMaxConcurrentUnderContention() throws Exception {
-        var gate = new LoginGate(true, 2, 100, 5_000, 1);
+        var gate = new LoginGate(true, 2, 100, 5_000, 1, 1);
         var running = new AtomicInteger();
         var peak = new AtomicInteger();
         var pool = Executors.newFixedThreadPool(16);
@@ -98,9 +99,53 @@ class LoginGateTest {
 
     @Test
     void defaultConcurrencyLeavesOneCpuButNeverZero() {
-        var gate = new LoginGate(true, 0, 30, 2_000, 1);
+        var gate = new LoginGate(true, 0, 30, 2_000, 1, 1);
         assertThat(gate.maxConcurrent()).isEqualTo(Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
-        assertThatThrownBy(() -> new LoginGate(true, -1, 0, 0, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new LoginGate(true, 1, 0, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LoginGate(true, -1, 0, 0, 1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LoginGate(true, 1, 0, 0, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LoginGate(true, 1, 0, 0, 5, 4)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static int retryAfterOfRejection(LoginGate gate) {
+        try {
+            gate.enter().close();
+        } catch (BusinessException e) {
+            return (Integer) ((Map<?, ?>) e.body().details()).get("retryAfter");
+        }
+        throw new AssertionError("expected LOGIN_BUSY");
+    }
+
+    @Test
+    void adaptiveRetryAfterBooksEarliestSecondWithRoom() {
+        var nanos = new AtomicLong(10_000_000_000L);
+        var gate = new LoginGate(true, 1, 0, 0, 1, 3, nanos::get);
+        // Chưa đo được: giả định 0,1 s mỗi lượt, 1 suất, nên mỗi giây hẹn ceil(10 * 1,5) = 15 lượt.
+        assertThat(gate.retryBudgetPerSecond()).isEqualTo(15);
+        try (var held = gate.enter()) {
+            var delays = new ArrayList<Integer>();
+            for (int i = 0; i < 50; i++) delays.add(retryAfterOfRejection(gate));
+            assertThat(delays.subList(0, 15)).containsOnly(1);
+            assertThat(delays.subList(15, 30)).containsOnly(2);
+            assertThat(delays.subList(30, 50)).containsOnly(3);
+            // Sang giây sau: giây 12 và 13 đã đủ hẹn, giây 14 còn trống.
+            nanos.addAndGet(1_000_000_000L);
+            assertThat(retryAfterOfRejection(gate)).isEqualTo(3);
+            // Lịch cũ đã qua thì được dùng lại.
+            nanos.addAndGet(10_000_000_000L);
+            assertThat(retryAfterOfRejection(gate)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void retryBudgetFollowsMeasuredServiceTime() {
+        var nanos = new AtomicLong();
+        var gate = new LoginGate(true, 2, 0, 0, 1, 60, nanos::get);
+        for (int i = 0; i < 60; i++) {
+            var permit = gate.enter();
+            nanos.addAndGet(400_000_000L);
+            permit.close();
+        }
+        // 2 suất, 0,4 s mỗi lượt: 5 lượt mỗi giây, hẹn tối đa ceil(5 * 1,5) = 8 lượt mỗi giây.
+        assertThat(gate.retryBudgetPerSecond()).isEqualTo(8);
     }
 }

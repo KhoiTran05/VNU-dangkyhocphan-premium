@@ -43,7 +43,7 @@ class LoginEndpointTest {
 
     @Test
     void busyRejectionsDoNotConsumePerCodeLoginQuota() {
-        var gate = new LoginGate(true, 1, 0, 0, 1);
+        var gate = new LoginGate(true, 1, 0, 0, 1, 1);
         var api = controller(gate, new MemoryRateLimiter(clock, 1_000, 1_000, 2));
         var request = new LoginRequest("SV1", "pw");
 
@@ -59,7 +59,7 @@ class LoginEndpointTest {
 
     @Test
     void permitIsReturnedWhenLoginFails() {
-        var gate = new LoginGate(true, 1, 0, 0, 1);
+        var gate = new LoginGate(true, 1, 0, 0, 1, 1);
         var api = controller(gate, new MemoryRateLimiter(clock, 1_000, 1_000, 1_000));
         assertThat(status(() -> api.login(new LoginRequest("SV1", "sai")))).isEqualTo(401);
         assertThat(status(() -> api.login(new LoginRequest("SV1", "x".repeat(40) + "ệ".repeat(20))))).isEqualTo(400);
